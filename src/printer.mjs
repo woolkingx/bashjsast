@@ -6,6 +6,7 @@
  */
 
 const INDENT_SIZE = 4
+let _strict = false
 
 // ─── Redirect printing ──────────────────────────────────────────────────────
 
@@ -79,7 +80,9 @@ function printNode(node, indent, insideFunc) {
     case 'Condition': return printCondition(node)
     case 'Coproc': return printCoproc(node, indent, insideFunc)
     case 'Function': return printFunction(node, indent)
-    default: return `/* unknown: ${node.type} */`
+    default:
+      if (_strict) throw new Error(`Unknown AST node type: ${node.type}`)
+      return `/* unknown: ${node.type} */`
   }
 }
 
@@ -369,9 +372,14 @@ function pad(n) {
  * @param {object} ast - Script node from parse(src).$toDict()
  * @returns {string}
  */
-export function print(ast) {
-  if (ast.type === 'Script') return printScript(ast)
-  return printNode(ast, 0, false)
+export function print(ast, opts = {}) {
+  if (opts.strict) _strict = true
+  try {
+    if (ast.type === 'Script') return printScript(ast)
+    return printNode(ast, 0, false)
+  } finally {
+    _strict = false
+  }
 }
 
 /**

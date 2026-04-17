@@ -243,6 +243,43 @@ class Parser {
     return makeScript(commands, this.#comments.length ? this.#comments : undefined)
   }
 
+  /** Partial parse: returns successfully parsed commands + error marker on failure */
+  parsePartial() {
+    const commands = []
+    this.#skipNewlines()
+
+    while (this.#peekType() !== T.EOF) {
+      const posBefore = this.#pos
+      try {
+        const cmd = this.#parseList()
+        if (cmd) commands.push(cmd)
+        if (this.#pos === posBefore) { this.#pos++; continue }
+      } catch (e) {
+        const tok = this.#peek()
+        commands.push({
+          type: 'ParseError',
+          message: e.message,
+          pos: tok?.pos ?? { line: 0, column: 0, offset: this.#pos },
+        })
+        break
+      }
+
+      while (this.#peekType() === T.SEMI || this.#peekType() === T.AMP || this.#peekType() === T.NEWLINE) {
+        const sepTok = this.#peek()
+        this.#pos++
+        if (sepTok.type === T.AMP && commands.length > 0) {
+          const last = commands.pop()
+          commands.push(last)
+        }
+      }
+      this.#skipNewlines()
+    }
+
+    const script = makeScript(commands, this.#comments.length ? this.#comments : undefined)
+    script.partial = commands.some(c => c.type === 'ParseError')
+    return script
+  }
+
   // ─── List: cmd && cmd || cmd ───
 
   #parseList() {
@@ -845,7 +882,7 @@ class Parser {
 
 // ─── Public API ──────────────────────────────────────────────────────────────
 
-export function parse(source) {
+export function parse(source, opts = {}) {
   const lexer = new Lexer(source)
   const tokens = lexer.tokenize({ includeComments: true })
 
@@ -858,6 +895,7 @@ export function parse(source) {
   }
 
   const parser = new Parser(codeTokens)
+  if (opts.partial) return parser.parsePartial()
   return parser.parse()
 }
 

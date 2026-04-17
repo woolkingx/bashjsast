@@ -113,6 +113,37 @@ function getSubcommands(ast) {
   return subs
 }
 
+// ─── Prefix-command unwrapping ───────────────────────────────────────────────
+
+const PREFIX_CMDS = new Set([
+  'sudo', 'env', 'nohup', 'nice', 'ionice', 'strace', 'ltrace',
+  'time', 'xargs', 'exec', 'command', 'builtin',
+])
+
+/** Unwrap prefix commands: sudo rm -rf → { name: rm, args: [-rf] } */
+function _unwrap(cmd) {
+  let name = cmd.name
+  let args = cmd.args || []
+  while (name && PREFIX_CMDS.has(wordText(name))) {
+    // Skip flags of the prefix command (e.g. sudo -u root → skip -u root)
+    let i = 0
+    // env: skip VAR=val pairs
+    if (wordText(name) === 'env') {
+      while (i < args.length && /^[A-Za-z_]\w*=/.test(wordText(args[i]))) i++
+    }
+    // Skip flags (start with -)
+    while (i < args.length && wordText(args[i]).startsWith('-')) {
+      i++
+      // Flags that take a value: sudo -u <user>, nice -n <val>, ionice -c <val>
+      if (i < args.length && !wordText(args[i]).startsWith('-')) { i++; }
+    }
+    if (i >= args.length) break // no actual command after prefix
+    name = args[i]
+    args = args.slice(i + 1)
+  }
+  return { name, args }
+}
+
 // ─── Main Query class ────────────────────────────────────────────────────────
 
 export class BashQuery {
@@ -222,6 +253,21 @@ export class BashQuery {
       if (node.type === 'Function') fns.push(wordText(node.name))
     })
     return fns
+  }
+
+  /**
+   * Check if a command appears anywhere, unwrapping prefix commands
+   * (sudo, env, nohup, etc). Optionally check for a specific flag.
+   * q.has('rm', '-rf') → true even for "sudo rm -rf /"
+   */
+  has(name, flag) {
+    for (const c of this.#cmds) {
+      const u = _unwrap(c)
+      if (wordText(u.name) !== name) continue
+      if (!flag) return true
+      if ((u.args || []).some(a => wordText(a) === flag)) return true
+    }
+    return false
   }
 
   /** Full structured output — one call, everything */
